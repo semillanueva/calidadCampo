@@ -503,10 +503,12 @@
   <div class="in">
     <h3>¿Dónde guardar el archivo?</h3>
     <p class="archivo" id="gdArchivo"></p>
-    <button class="btn-big" id="gdCompartir" type="button">📤 Enviar a Dropbox</button>
-    <p class="nota" id="gdNotaCompartir">Se abre Compartir: elige Dropbox y la carpeta del ensayo.</p>
-    <button class="btn-big" id="gdCarpeta" type="button" hidden>📁 Elegir carpeta (Dropbox)</button>
-    <p class="nota" id="gdNotaCarpeta" hidden>Se abre «Guardar como»: toca ☰ o «Guardar en…», elige Dropbox y la carpeta del ensayo.</p>
+    <button class="btn-big" id="gdDrive" type="button">☁️ Guardar en Google Drive</button>
+    <p class="nota" id="gdNotaDrive">Se guarda solo, en la carpeta del ensayo.</p>
+    <button class="btn-sec" id="gdCompartir" type="button">📤 Compartir a Google Drive</button>
+    <p class="nota" id="gdNotaCompartir">Se abre Compartir: elige Drive y la carpeta del ensayo.</p>
+    <button class="btn-sec" id="gdCarpeta" type="button" hidden>📁 Elegir carpeta en Drive</button>
+    <p class="nota" id="gdNotaCarpeta" hidden>Se abre «Guardar como»: toca ☰, elige Drive y la carpeta del ensayo.</p>
     <button class="btn-sec" id="gdGuardar" type="button">📱 Guardar en este teléfono</button>
     <p class="nota" id="gdNotaGuardar">Queda en la carpeta Descargas.</p>
     <p class="nota" id="gdDiag" style="font-size:.75rem;opacity:.8"></p>
@@ -541,7 +543,7 @@
 const $ = id => document.getElementById(id);
 // Cambiar en cada versión que se sube: sirve para confirmar en la tablet que
 // ya tomó la última (se ve abajo en la pestaña Archivos).
-const VERSION_APP = '10-nov-2026 · v17 (Guardar como → Dropbox, con verificación)';
+const VERSION_APP = '02-dic-2026 · v18 (Guardar en Google Drive)';
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const LOG = [];
 function log(...a){ LOG.push(a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ')); $('diag').textContent = LOG.slice(-250).join('\n'); }
@@ -1487,9 +1489,12 @@ function pintarHistorial(){
 }
 function csv(f){ return f.map(r=>r.map(v=>{ const s=String(v==null?'':v);
   return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }).join(';')).join('\r\n'); }
-// Guardar CSV o KML.
-// - Computadora (Chrome/Edge): ventana "Guardar como" para elegir la carpeta
-//   de Dropbox.
+// Guardar CSV o KML. Desde la v18 el destino es Google Drive:
+// - «Guardar en Google Drive»: la app manda el archivo al mismo Apps Script de
+//   los escaneos y el script lo deja en Drive › Siembras › estudio › localidad.
+//   Sin internet queda en cola y se sube solo al volver la señal.
+// - «Compartir a Google Drive» y «Elegir carpeta»: el técnico elige la carpeta.
+// - Notas de versiones anteriores (cuando era Dropbox):
 // - Tablet o celular: SIEMPRE se descarga primero una copia a Descargas y
 //   después se abre "Compartir" para mandarla a Dropbox. Antes solo se
 //   compartía, y en algunas tablets Dropbox recibía el archivo vacío (0 KB):
@@ -1505,17 +1510,7 @@ function avisoDescarga(txt, malo){
 const ES_MOVIL=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 async function guardarArchivo(n, b, tipo){
   const que = `${n}: ${tipo.resumen||''}${tipo.resumen?', ':''}${tamano(b)}.`;
-  if(!ES_MOVIL){
-    if(window.showSaveFilePicker){
-      try{
-        const h=await window.showSaveFilePicker({suggestedName:n,
-          types:[{description:tipo.desc, accept:{[tipo.mime]:[tipo.ext]}}]});
-        const w=await h.createWritable(); await w.write(b); await w.close();
-        log('Guardado:', n, tamano(b)); avisoDescarga('✓ Guardado '+que); return;
-      }catch(e){ if(e&&e.name==='AbortError') return; log('Guardar como no disponible:', e&&e.message); }
-    }
-    descargaDirecta(n,b); avisoDescarga('✓ Guardado en Descargas — '+que); return;
-  }
+  // Teléfono y computadora usan el mismo cuadro, que trae «Guardar en Google Drive».
   abrirGuardar(n,b,tipo,que);
 }
 
@@ -1540,17 +1535,19 @@ function abrirGuardar(n,b,tipo,que){
   $('gdCompartir').hidden = !(puede||porAbrirCon);
   $('gdNotaCompartir').hidden = !(puede||porAbrirCon) && carpeta;
   $('gdNotaCompartir').textContent = puede
-    ? 'Se abre Compartir: elige Dropbox y la carpeta del ensayo.'
+    ? 'Se abre Compartir: elige Drive («Guardar en Drive») y la carpeta del ensayo.'
     : porAbrirCon
-      ? 'El teléfono muestra «Abrir con»: elige Dropbox y la carpeta del ensayo.'
-      : 'Este teléfono no deja enviar este archivo a Dropbox directamente. Guárdalo en el teléfono y súbelo desde la app de Dropbox: + → Subir archivo → Descargas.';
+      ? 'El teléfono muestra «Abrir con»: elige Drive y la carpeta del ensayo.'
+      : 'Este teléfono no deja compartir este archivo. Usa «Guardar en Google Drive» o guárdalo en el teléfono.';
   $('gdNotaCompartir').className = (puede||porAbrirCon) ? 'nota' : 'nota aviso';
+  pintarNotaDrive();
+  $('gdGuardar').textContent = ES_MOVIL ? '📱 Guardar en este teléfono' : '💾 Guardar en Descargas';
   // Qué permite este teléfono (para diagnóstico si algo no funciona).
   const csvPrueba=new File(['a'], 'p.csv', {type:'text/csv'});
   $('gdDiag').textContent=`Este teléfono · Compartir ${tipo.ext.slice(1).toUpperCase()}: ${puede?'sí':'no'}${tipo.ext==='.csv'?'':` · Compartir CSV: ${sePuede(csvPrueba)?'sí':'no'}`} · Guardar como: ${carpeta?'sí':'no'} · ${VERSION_APP.split('·')[1].trim().split(' ')[0]}`;
   const esKml = tipo.ext==='.kml';
   $('gdNotaGuardar').textContent = esKml
-    ? 'Queda en la carpeta Descargas, para subirlo después desde la app de Dropbox.'
+    ? 'Queda en la carpeta Descargas, para subirlo después desde la app de Drive.'
     : 'Queda en la carpeta Descargas.';
   $('gdNotaGuardar').className = esKml ? 'nota aviso' : 'nota';
   const d=$('gdDlg'); if(d.showModal) d.showModal(); else d.setAttribute('open','');
@@ -1562,7 +1559,7 @@ $('gdCompartir').onclick=async()=>{
   if(g.porAbrirCon){
     descargaDirecta(g.n, g.b);          // con su tipo real: Android ofrece «Abrir con» → Dropbox
     log('KML por «Abrir con»:', g.n, tamano(g.b));
-    avisoDescarga('✓ '+g.que+' En «Abrir con» elige Dropbox y la carpeta del ensayo. Si Dropbox no aparece en la lista, usa «Guardar en este teléfono».');
+    avisoDescarga('✓ '+g.que+' En «Abrir con» elige Drive y la carpeta del ensayo. Si Drive no aparece, usa «Guardar en Google Drive».');
     cerrarGuardar(); return;
   }
   try{
@@ -1575,7 +1572,7 @@ $('gdCompartir').onclick=async()=>{
     const dentro=t=>{ $('gdNotaCompartir').textContent=t; $('gdNotaCompartir').className='nota aviso'; avisoDescarga(t,true); };
     if(e&&e.name==='AbortError'){ dentro('No se envió: se cerró Compartir sin elegir una app. Puedes intentar otra vez.'); return; }
     log('Compartir falló:', e&&e.message);
-    dentro('No se pudo abrir Compartir. Usa «Guardar en este teléfono».');
+    dentro('No se pudo abrir Compartir. Usa «Guardar en Google Drive».');
   }
 };
 $('gdCarpeta').onclick=async()=>{
@@ -1590,7 +1587,7 @@ $('gdCarpeta').onclick=async()=>{
     let real=null; try{ real=(await h.getFile()).size; }catch(e){}
     log('Guardado en carpeta:', g.n, tamano(g.b), '| quedó:', real);
     if(real===0){
-      dentro('⚠ El archivo quedó VACÍO en esa carpeta. Usa «Guardar en este teléfono» y súbelo desde la app de Dropbox (+ → Subir archivo).', true);
+      dentro('⚠ El archivo quedó VACÍO en esa carpeta. Usa «Guardar en Google Drive».', true);
       return;
     }
     avisoDescarga('✓ Guardado '+g.que+(real!=null?` Comprobado: ${tamano({size:real})} en la carpeta.`:''));
@@ -1606,9 +1603,77 @@ $('gdGuardar').onclick=()=>{
   // Tipo genérico: marcado como KML, Android intenta abrirlo en vez de guardarlo.
   descargaDirecta(g.n, new Blob([g.b],{type:'application/octet-stream'}));
   log('Guardado en Descargas:', g.n, tamano(g.b));
-  avisoDescarga('✓ Guardado en Descargas — '+g.que+' Para pasarlo a Dropbox: app de Dropbox → + → Subir archivo → Descargas.');
+  avisoDescarga('✓ Guardado en Descargas — '+g.que+' Para pasarlo a Drive: app de Drive → + → Subir → Descargas.');
   cerrarGuardar();
 };
+// ---- Guardar en Google Drive por el Apps Script (con cola sin internet) ----
+const ARCH_COLA='colaArchivos';
+let archCola=[], archEnviando=false, archTimer=null;
+function rutaDrive(){ return ['Siembras',(mapa&&mapa.estudio)||'Sin estudio',(mapa&&mapa.loc)||''].filter(Boolean).join(' › '); }
+function pintarNotaDrive(){
+  const n=$('gdNotaDrive'); if(!n) return;
+  if(!envConfigurado()){
+    n.textContent='Falta configurar el envío a Google (URL y clave, las mismas de la hoja). Mientras tanto usa «Compartir a Google Drive».';
+    n.className='nota aviso'; return;
+  }
+  const pend=archCola.length;
+  n.textContent='Se guarda solo en: '+rutaDrive()+'.'+(pend?` Hay ${pend} archivo${pend===1?'':'s'} esperando internet.`:'');
+  n.className='nota';
+}
+async function archLeerCola(){ try{ const q=await envGet(ARCH_COLA); if(Array.isArray(q)) archCola=q; }catch(e){ log('Drive: no se pudo leer la cola', e&&e.message); } }
+async function archGuardarCola(){ try{ await envPut(ARCH_COLA, archCola); }catch(e){ log('Drive: no se pudo guardar la cola', e&&e.message); } }
+function leerTexto(b){
+  if(b.text) return b.text();
+  return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsText(b); });
+}
+// Sube lo que haya en la cola. Devuelve la respuesta del último archivo subido,
+// null si no se pudo intentar (sin internet o sin configurar) y lanza error si falló.
+async function archEnviar(){
+  clearTimeout(archTimer);
+  if(archEnviando||!archCola.length||!envConfigurado()||navigator.onLine===false) return null;
+  archEnviando=true; let ultimo=null;
+  try{
+    while(archCola.length){
+      const a=archCola[0];
+      const d=await envPost(null, a);
+      // Un script sin actualizar responde ok pero no guarda nada: no se borra de la cola.
+      if(!d||!d.ruta) throw new Error('el script de Google todavía no está actualizado para guardar en Drive');
+      archCola=archCola.filter(x=>x!==a); await archGuardarCola();
+      ultimo=d; log('Drive: guardado', d.ruta+' › '+d.nombre);
+      avisoDescarga('✓ Guardado en Google Drive: '+(d.ruta||'')+' › '+(d.nombre||a.nombre));
+    }
+  }catch(e){
+    log('Drive: no se subió', e&&e.message);
+    archTimer=setTimeout(()=>archEnviar().catch(()=>{}),60000);
+    throw e;
+  }finally{ archEnviando=false; pintarNotaDrive(); }
+  return ultimo;
+}
+$('gdDrive').onclick=async()=>{
+  if(!_gd) return; const g=_gd;
+  const dentro=(t,malo)=>{ $('gdNotaDrive').textContent=t; $('gdNotaDrive').className=malo?'nota aviso':'nota'; avisoDescarga(t,malo); };
+  if(!envConfigurado()){ pintarNotaDrive(); avisoDescarga($('gdNotaDrive').textContent,true); return; }
+  const btn=$('gdDrive'); btn.disabled=true; dentro('Subiendo a Google Drive…');
+  try{
+    const a={nombre:g.n, mime:g.tipo.mime, contenido:await leerTexto(g.b),
+             estudio:(mapa&&mapa.estudio)||'', localidad:(mapa&&mapa.loc)||'', creado:Date.now()};
+    // El mismo archivo guardado otra vez reemplaza al que esperaba en la cola.
+    archCola=archCola.filter(x=>!(x.nombre===a.nombre&&x.estudio===a.estudio&&x.localidad===a.localidad));
+    archCola.push(a); await archGuardarCola();
+    if(navigator.onLine===false){
+      dentro('Sin internet: '+g.n+' quedó guardado en el teléfono y se sube solo a Google Drive cuando vuelva la señal.');
+      cerrarGuardar(); return;
+    }
+    const d=await archEnviar();
+    if(d){ avisoDescarga('✓ Guardado en Google Drive: '+(d.ruta||rutaDrive())+' › '+(d.nombre||g.n)+' ('+tamano(g.b)+')'); cerrarGuardar(); }
+    else { dentro('Quedó en cola y se sube solo a Google Drive en un momento.'); cerrarGuardar(); }
+  }catch(e){
+    dentro('No se pudo subir ahora ('+(e&&e.message||'error')+'). Quedó en cola y se reintenta solo. Si es urgente, usa «Compartir a Google Drive».', true);
+  }finally{ btn.disabled=false; }
+};
+window.addEventListener('online',()=>{ archEnviar().catch(()=>{}); });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) archEnviar().catch(()=>{}); });
+
 function bajar(n,t,resumen){
   return guardarArchivo(n, new Blob(['\ufeff'+t],{type:'text/csv;charset=utf-8'}),
     {desc:'Archivo CSV', mime:'text/csv', ext:'.csv', resumen});
@@ -2371,14 +2436,16 @@ async function envGuardarCola(){
 
 function envConfigurado(){ return !!(envCfg.url&&envCfg.clave); }
 
-async function envPost(registros){
+async function envPost(registros, archivo){
   const ctl=('AbortController' in window)?new AbortController():null;
   const t=ctl?setTimeout(()=>ctl.abort(),ENV_TIMEOUT):null;
   try{
     // text/plain: Apps Script no responde la consulta previa CORS que dispararía application/json.
     const r=await fetch(envCfg.url,{method:'POST', redirect:'follow',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify({clave:envCfg.clave, registros}), signal:ctl?ctl.signal:undefined});
+      body:JSON.stringify(archivo
+        ? {clave:envCfg.clave, archivo, tablet:envCfg.tabletId, tecnico:envCfg.tecnico}
+        : {clave:envCfg.clave, registros}), signal:ctl?ctl.signal:undefined});
     const txt=await r.text();
     let d; try{ d=JSON.parse(txt); }
     catch(e){ throw new Error('respuesta inesperada. Revisa que la URL termine en /exec y que el acceso sea "Cualquier persona"'); }
@@ -2537,6 +2604,7 @@ async function envioIniciar(){
   if(marcados) guardar();
   pintarEnvio();
   envEnviar();
+  archLeerCola().then(()=>archEnviar().catch(()=>{}));
 }
 
 /* ============================================================
